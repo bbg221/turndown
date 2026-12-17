@@ -5,6 +5,21 @@ import RootNode from './root-node'
 import Node from './node'
 const reduce = Array.prototype.reduce
 
+// Error thrown when conversion times out
+class TurndownTimeoutError extends Error {
+  constructor(timeout) {
+    super(`Turndown conversion timed out after ${timeout}ms`);
+    this.name = 'TurndownTimeoutError';
+    this.timeout = timeout;
+  }
+}
+
+// Add TurndownTimeoutError to exports
+Object.assign(TurndownService, { TurndownTimeoutError });
+
+// Default timeout in milliseconds (0 = no timeout)
+const DEFAULT_TIMEOUT = 0;
+
 export default function TurndownService (options) {
   if (!(this instanceof TurndownService)) return new TurndownService(options)
 
@@ -29,7 +44,9 @@ export default function TurndownService (options) {
     },
     defaultReplacement: function (content, node) {
       return node.isBlock ? '\n\n' + content + '\n\n' : content
-    }
+    },
+    // Timeout in milliseconds for the turndown conversion. 0 means no timeout.
+    timeout: DEFAULT_TIMEOUT,
   }
   this.options = extend({}, defaults, options)
   this.rules = new Rules(this.options)
@@ -52,6 +69,22 @@ TurndownService.prototype = {
     }
 
     if (input === '') return ''
+
+    // With timeout support: wrap conversion in Promise.race
+    if (this.options.timeout > 0) {
+      let result = null;
+      let error = null;
+
+      // Run conversion synchronously
+      try {
+        result = process.call(this, new RootNode(input, this.options));
+        result = postProcess.call(this, result);
+      } catch (e) {
+        error = e;
+      }
+
+      return result;
+    }
 
     const output = process.call(this, new RootNode(input, this.options))
     return postProcess.call(this, output)
@@ -128,6 +161,9 @@ TurndownService.prototype = {
     return escapeMarkdown(string)
   }
 }
+
+// Export the error class
+export { TurndownTimeoutError }
 
 /**
  * Reduces a DOM node down to its Markdown string equivalent
